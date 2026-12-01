@@ -706,14 +706,17 @@ BusNetwork::BusNetwork(const BusConfig &bc)
     case TYPE_NET_E131_RGB:
       _UDPtype = 1;
       break;
+    case TYPE_NET_ARTNET_RGBWWCW: // fork
+      _UDPtype = 3;
+      break;
     default: // TYPE_NET_DDP_RGB / TYPE_NET_DDP_RGBW
       _UDPtype = 0;
       break;
   }
   _hasRgb = hasRGB(bc.type);
   _hasWhite = hasWhite(bc.type);
-  _hasCCT = false;
-  _UDPchannels = _hasWhite + 3;
+  _hasCCT = hasCCT(bc.type); // fork: true only for TYPE_NET_ARTNET_RGBWWCW
+  _UDPchannels = _hasCCT ? 5 : _hasWhite + 3; // fork: R,G,B,WW,CW
   _client = IPAddress(bc.pins[0],bc.pins[1],bc.pins[2],bc.pins[3]);
   #ifdef ARDUINO_ARCH_ESP32
   _hostname = bc.text;
@@ -726,10 +729,23 @@ BusNetwork::BusNetwork(const BusConfig &bc)
 
 void BusNetwork::setPixelColor(unsigned pix, uint32_t c) {
   if (!_valid || pix >= _len) return;
-  uint8_t ww, cw; // dummy, unused
+  uint8_t ww = 0, cw = 0; // used by TYPE_NET_ARTNET_RGBWWCW only
   if (_hasWhite) c = autoWhiteCalc(c, ww, cw);
   if (Bus::_cct >= 1900) c = colorBalanceFromKelvin(Bus::_cct, c); //color correction from CCT
   unsigned offset = pix * _UDPchannels;
+  if (_hasCCT) { // fork: R,G,B,WW,CW like the physical Govee bus (BusDigital::setPixelColor)
+    if (_rawWWCW) { // raw WW/CW from DMX mode 11 (only while this unit itself receives Art-Net, see show())
+      const uint16_t raw = _rawWWCW[_start + pix];
+      ww = raw & 0xFF;
+      cw = raw >> 8;
+    }
+    _data[offset]   = R(c);
+    _data[offset+1] = G(c);
+    _data[offset+2] = B(c);
+    _data[offset+3] = ww;
+    _data[offset+4] = cw;
+    return;
+  }
   _data[offset]   = R(c);
   _data[offset+1] = G(c);
   _data[offset+2] = B(c);
@@ -739,12 +755,16 @@ void BusNetwork::setPixelColor(unsigned pix, uint32_t c) {
 uint32_t BusNetwork::getPixelColor(unsigned pix) const {
   if (!_valid || pix >= _len) return 0;
   unsigned offset = pix * _UDPchannels;
+  if (_hasCCT) return RGBW32(_data[offset], _data[offset+1], _data[offset+2], std::min(255, _data[offset+3] + _data[offset+4])); // fork
   return RGBW32(_data[offset], _data[offset+1], _data[offset+2], (hasWhite() ? _data[offset+3] : 0));
 }
 
 void BusNetwork::show() {
   if (!_valid || !canShow()) return;
   _broadcastLock = true;
+  // fork: unscaled - receivers apply their own brightness (master dimmer, synced from this unit via UDP sync)
+  if (_UDPtype == 3) artnetSendRGBWWCW(_client, _start, _len, _data, 255);
+  else
   realtimeBroadcast(_UDPtype, _client, _len, _data, _bri, hasWhite());
   _broadcastLock = false;
 }
@@ -784,6 +804,7 @@ std::vector<LEDType> BusNetwork::getLEDTypes() {
     {TYPE_NET_ARTNET_RGB,  "N",     PSTR("Art-Net RGB (network)")},
     {TYPE_NET_DDP_RGBW,    "N",     PSTR("DDP RGBW (network)")},
     {TYPE_NET_ARTNET_RGBW, "N",     PSTR("Art-Net RGBW (network)")},
+    {TYPE_NET_ARTNET_RGBWWCW, "N",  PSTR("Art-Net RGB+WW+CW (network)")}, // fork
     // hypothetical extensions
     //{TYPE_VIRTUAL_I2C_W,   "V",     PSTR("I2C White (virtual)")}, // allows setting I2C address in _pin[0]
     //{TYPE_VIRTUAL_I2C_CCT, "V",     PSTR("I2C CCT (virtual)")}, // allows setting I2C address in _pin[0]
