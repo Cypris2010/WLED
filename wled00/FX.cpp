@@ -1288,7 +1288,8 @@ static const char _data_FX_MODE_COMET[] PROGMEM = "Lighthouse@!,Fade rate;!,!;!"
 /*
  * Fork: "Soft Dot" - one narrow dot in color 1 with soft (raised cosine) edges glides smoothly, with sub-pixel
  * position, over background color 2, then pauses. Made for few, big pixels (4 Govee lights with 3 heads each).
- * Speed: ms per LED, Width: dot half width 1..5 LEDs, Pause (custom1): 0..5.1 s between passes.
+ * Speed: ms per LED, Width: dot half width 1..5 LEDs, Pause (custom1): 0..5.1 s between passes,
+ * Direction (check1): run from the last to the first LED.
  */
 void mode_soft_dot(void) {
   const int halfWidth = 256 + SEGMENT.intensity * 4;                 // in 1/256 LED
@@ -1301,10 +1302,11 @@ void mode_soft_dot(void) {
   for (unsigned i = 0; i < SEGLEN; i++) {
     const int d = abs((int)i * 256 - pos);
     const uint8_t s = (d >= halfWidth) ? 0 : cos8_t(d * 128 / halfWidth);
-    SEGMENT.setPixelColor(i, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(i, true, PALETTE_SOLID_WRAP, 0), s));
+    const unsigned px = SEGMENT.check1 ? SEGLEN - 1 - i : i;
+    SEGMENT.setPixelColor(px, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(px, true, PALETTE_SOLID_WRAP, 0), s));
   }
 }
-static const char _data_FX_MODE_SOFT_DOT[] PROGMEM = "Soft Dot@!,Width,Pause;!,!;!;1;sx=128,ix=32,c1=0";
+static const char _data_FX_MODE_SOFT_DOT[] PROGMEM = "Soft Dot@!,Width,Pause,,,Direction;!,!;!;1;sx=128,ix=32,c1=0,o1=0";
 // AI: end
 
 /*
