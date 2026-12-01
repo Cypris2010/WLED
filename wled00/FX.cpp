@@ -1290,6 +1290,7 @@ static const char _data_FX_MODE_COMET[] PROGMEM = "Lighthouse@!,Fade rate;!,!;!"
  * position, over background color 2, then pauses. Made for few, big pixels (4 Govee lights with 3 heads each).
  * Speed: ms per LED, Width: dot half width 1..5 LEDs, Pause (custom1): 0..5.1 s between passes,
  * Direction (check1): run from the last to the first LED.
+ * Rainbow BG (check2): background slowly cycles through the color wheel instead of color 2, BG cycle (custom2): 5 s..3 min.
  */
 void mode_soft_dot(void) {
   const int halfWidth = 256 + SEGMENT.intensity * 4;                 // in 1/256 LED
@@ -1299,14 +1300,21 @@ void mode_soft_dot(void) {
   const uint32_t cycleMs = moveMs + SEGMENT.custom1 * 20U;
   const uint32_t t = strip.now % cycleMs;
   const int pos = (t < moveMs) ? (int)(t * 256 / msPerLed) - halfWidth : INT32_MAX / 2; // far away during the pause
+  uint32_t bg = SEGCOLOR(1);
+  if (SEGMENT.check2) {
+    const uint32_t bgCycleMs = 5000U + (255U - SEGMENT.custom2) * 700U;    // 5 s .. 183 s per full rainbow
+    CRGBW rgb = CHSV32(static_cast<uint16_t>((uint64_t)(strip.now % bgCycleMs) * 65536U / bgCycleMs), 255, 255);
+    rgb.w = 0; // pure RGB: Segment::color_wheel() would add color 0's white (overloads the 24 V supply together with RGB)
+    bg = rgb.color32;
+  }
   for (unsigned i = 0; i < SEGLEN; i++) {
     const int d = abs((int)i * 256 - pos);
     const uint8_t s = (d >= halfWidth) ? 0 : cos8_t(d * 128 / halfWidth);
     const unsigned px = SEGMENT.check1 ? SEGLEN - 1 - i : i;
-    SEGMENT.setPixelColor(px, color_blend(SEGCOLOR(1), SEGMENT.color_from_palette(px, true, PALETTE_SOLID_WRAP, 0), s));
+    SEGMENT.setPixelColor(px, color_blend(bg, SEGMENT.color_from_palette(px, true, PALETTE_SOLID_WRAP, 0), s));
   }
 }
-static const char _data_FX_MODE_SOFT_DOT[] PROGMEM = "Soft Dot@!,Width,Pause,,,Direction;!,!;!;1;sx=128,ix=32,c1=0,o1=0";
+static const char _data_FX_MODE_SOFT_DOT[] PROGMEM = "Soft Dot@!,Width,Pause,BG cycle,,Direction,Rainbow BG;!,!;!;1;sx=128,ix=32,c1=0,c2=160,o1=0,o2=0";
 // AI: end
 
 /*
